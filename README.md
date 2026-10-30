@@ -41,6 +41,8 @@ Or list in the consumer `requirements.txt`:
 | Module | Role |
 |--------|------|
 | `d4h_client.py` | `D4HClient`, `D4HAPIError` |
+| `d4h_costing.py` | `D4HCostingClient`, `D4HCostingError` (undocumented costing AJAX web API) |
+| `d4h_costing_poc.py` | CLI PoC to retrieve and edit activity costing (event 355917) |
 | `name_utils.py` | `normalize_name_loose`, `name_match_keys`, `names_loosely_match` |
 | `d4h_probe.py` | Read-only auth / roster shape check (run as a script) |
 
@@ -75,18 +77,30 @@ roster = client.get_operational_members(
 
 | Variable | Purpose |
 |----------|---------|
-| `D4H_PAT` | API personal access token (required) |
+| `D4H_PAT` | API personal access token (required for API v3) |
 | `D4H_CONTEXT` | Optional, e.g. `organisation` |
 | `D4H_CONTEXT_ID` | Optional context id |
+| `D4H_SESSION_COOKIES` | Web session cookies string (for undocumented costing Web API) |
+| `D4H_USERNAME` | Web login username (alternative to session cookies) |
+| `D4H_PASSWORD` | Web login password (alternative to session cookies) |
+| `D4H_SUBDOMAIN` | D4H team subdomain (default: `nbgsara`) |
 
 Context resolution order: constructor args → env vars → `whoami` (prefer organisation).
 
-### Probe
+### Probe & Costing PoC
 
 From this directory (or any cwd with a usable `.env`):
 
 ```bash
+# Read-only API v3 roster probe
 python d4h_probe.py
+
+# Activity Costing PoC (retrieves & updates costing for test event 355917)
+python d4h_costing_poc.py --event-id 355917 --dry-run
+python d4h_costing_poc.py --event-id 355917
+
+# Direct one-way push (bypasses GET fetch requirement)
+python d4h_costing_poc.py --event-id 355917 --force-push
 ```
 
-Loads `.env` from the current working directory if present (does not override existing env vars). Uses `D4HClient.EXCLUDED_TEAMS` by default.
+Loads `.env` from the current working directory if present (does not override existing env vars).

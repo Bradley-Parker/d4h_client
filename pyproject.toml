@@ -10,4 +10,4 @@ requires-python = ">=3.9"
 dependencies = ["requests>=2.28.0"]
 
 [tool.setuptools]
-py-modules = ["d4h_client", "d4h_probe", "name_utils"]
+py-modules = ["d4h_client", "d4h_probe", "name_utils", "d4h_costing"]
