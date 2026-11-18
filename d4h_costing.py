@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
+from pathlib import Path
 from typing import Any
 import requests
 
@@ -34,6 +36,8 @@ class D4HCostingClient:
 
     DEFAULT_SUBDOMAIN = "yorksunbury"
     DEFAULT_DOMAIN = "team-manager.ca.d4h.com"
+    DEFAULT_CACHE_FILE = ".d4h_session_cache.json"
+    DEFAULT_SESSION_TTL = 86400  # 24 hours max
 
     def __init__(
         self,
@@ -43,6 +47,7 @@ class D4HCostingClient:
         username: str | None = None,
         password: str | None = None,
         domain: str | None = None,
+        use_cache: bool = True,
     ):
         self.subdomain = (
             subdomain
@@ -69,8 +74,13 @@ class D4HCostingClient:
         # Store PAT if provided (for API v3 probes)
         self.pat = pat or os.environ.get("D4H_PAT")
 
-        # Apply session cookies if provided
+        # Apply session cookies if provided (explicit -> env -> cache)
         cookies_input = session_cookies or os.environ.get("D4H_SESSION_COOKIES")
+        if not cookies_input and use_cache:
+            cached = self.load_session_cache()
+            if cached:
+                cookies_input = cached
+
         if cookies_input:
             self.set_cookies(cookies_input)
 
@@ -79,6 +89,97 @@ class D4HCostingClient:
         pwd = password or os.environ.get("D4H_PASSWORD")
         if user and pwd and not self.session.cookies:
             self.login(user, pwd)
+
+    @staticmethod
+    def parse_cookies_from_curl(raw_text: str) -> dict[str, str]:
+        """
+        Extract cookie key-value pairs from a cURL command, raw HTTP headers,
+        or a plain cookie string.
+        """
+        text = raw_text.strip()
+        if not text:
+            return {}
+
+        cookie_str = ""
+        # Match -H "cookie: ..." or -H 'cookie: ...' or -H ^"cookie: ...^"
+        header_match = re.search(r'''-[hH]\s*[\^"']?[Cc]ookie:\s*([^"'\r\n]+)[\^"']?''', text)
+        if header_match:
+            cookie_str = header_match.group(1).rstrip("^\"'")
+        elif re.search(r'''^[Cc]ookie:\s*''', text, re.IGNORECASE | re.MULTILINE):
+            # Raw HTTP header: "Cookie: key=val; ..."
+            line_match = re.search(r'''^[Cc]ookie:\s*([^\r\n]+)''', text, re.IGNORECASE | re.MULTILINE)
+            if line_match:
+                cookie_str = line_match.group(1)
+        else:
+            # Fallback: Treat as a raw cookie string ("key=val; key2=val2")
+            cookie_str = text
+
+        cookies: dict[str, str] = {}
+        for item in cookie_str.split(";"):
+            item = item.strip().strip("'\"^")
+            if "=" in item:
+                key, val = item.split("=", 1)
+                key = key.strip().strip("'\"^")
+                val = val.strip().strip("'\"^")
+                if key.lower().startswith("cookie:"):
+                    key = key[7:].strip().strip("'\"^")
+                if key:
+                    cookies[key] = val
+        return cookies
+
+    @classmethod
+    def load_session_cache(
+        cls,
+        cache_path: str | Path | None = None,
+        max_age_seconds: int = DEFAULT_SESSION_TTL,
+    ) -> dict[str, str] | None:
+        """
+        Load cached session cookies if file exists and is younger than max_age_seconds (default 24h).
+        Returns dict of cookies or None if missing or expired.
+        """
+        path = Path(cache_path or cls.DEFAULT_CACHE_FILE)
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            saved_at = float(data.get("saved_at", 0))
+            if (time.time() - saved_at) > max_age_seconds:
+                return None  # Expired
+            cookies = data.get("cookies", {})
+            return cookies if isinstance(cookies, dict) and cookies else None
+        except (json.JSONDecodeError, OSError, ValueError):
+            return None
+
+    @classmethod
+    def save_session_cache(
+        cls,
+        cookies: dict[str, str],
+        cache_path: str | Path | None = None,
+    ) -> None:
+        """Save session cookies to cache file with current timestamp."""
+        path = Path(cache_path or cls.DEFAULT_CACHE_FILE)
+        data = {
+            "saved_at": time.time(),
+            "cookies": cookies,
+        }
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def validate_session(self) -> bool:
+        """
+        Test whether the current session cookies provide authenticated access to the web app.
+        Sends a lightweight request to /team/ with allow_redirects=False.
+        Returns True if session is authenticated, False if redirected to /login/ or unauthenticated.
+        """
+        if not self.session.cookies:
+            return False
+        try:
+            resp = self.session.get(f"{self.base_web_url}/team/", allow_redirects=False, timeout=15)
+            if resp.status_code in (301, 302, 303, 307):
+                location = resp.headers.get("Location", "")
+                return "/login" not in location.lower()
+            return resp.status_code == 200
+        except requests.RequestException:
+            return False
 
     def set_cookies(self, cookies_input: str | dict[str, str]) -> None:
         """Set session cookies from a cookie header string or dict."""

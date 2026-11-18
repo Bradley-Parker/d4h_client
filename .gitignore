@@ -225,3 +225,8 @@ venv37/**
 # Local org config (copy from config.example.yaml or clone private config repo)
 config.yaml 
 cyclonedx.xml
+
+# Local environment & session caches (DO NOT COMMIT)
+.env
+.d4h_session_cache.json
+*.session_cache.json

@@ -112,6 +112,25 @@ class D4HClient:
             raise D4HAPIError(0, f"Expected member list, got {type(result)}")
         return result
 
+    def list_incidents(
+        self,
+        *,
+        after: str | None = None,
+        before: str | None = None,
+        size: int = DEFAULT_PAGE_SIZE,
+        **extra_query: Any,
+    ) -> list[dict[str, Any]]:
+        """List incidents with optional after/before ISO date filters."""
+        query: dict[str, Any] = {"size": size, **extra_query}
+        if after is not None:
+            query["after"] = after
+        if before is not None:
+            query["before"] = before
+        result = self.get_request("incidents", query=query)
+        if not isinstance(result, list):
+            raise D4HAPIError(0, f"Expected incident list, got {type(result)}")
+        return result
+
     def get_members_by_email(self) -> dict[str, dict[str, Any]]:
         """All org members indexed by lowercase email."""
         index: dict[str, dict[str, Any]] = {}
